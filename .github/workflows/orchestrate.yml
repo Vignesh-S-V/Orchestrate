@@ -31,6 +31,8 @@ jobs:
     steps:
       - name: Check out agent repository
         uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Check out official challenge data
         uses: actions/checkout@v4
         with:
