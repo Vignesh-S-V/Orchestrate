@@ -35,6 +35,7 @@ jobs:
       OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai' }}
       OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gemini-3.8-flash' }}
       OPENAI_FALLBACK_MODELS: ${{ vars.OPENAI_FALLBACK_MODELS || 'gemini-3.5-flash-lite' }}
+      GEMINI_DECISIONS_URL: ${{ vars.GEMINI_DECISIONS_URL || 'https://generativelanguage.googleapis.com/v1beta/decisions' }}
       RESUME_FROM_RUN_ID: ${{ inputs.resume_from_run_id }}
       ORCHESTRATE_CHALLENGE_ROOT: ${{ github.workspace }}/challenge-data
     steps:
@@ -103,7 +104,7 @@ jobs:
             echo "::error::Add your provider API key under Settings > Secrets and variables > Actions using the name OPENAI_API_KEY."
             exit 1
           fi
-      - name: Check API access and model
+      - name: Check Gemini Decision 1 API access
         shell: bash
         run: |
           python - <<'PY'
@@ -113,30 +114,36 @@ jobs:
           import urllib.error
           import urllib.request
 
-          base = os.environ["OPENAI_BASE_URL"].rstrip("/")
-          model = os.environ["OPENAI_MODEL"]
-          fallback_models = [item.strip() for item in os.environ.get("OPENAI_FALLBACK_MODELS", "").split(",") if item.strip()]
-          configured_models = [model, *fallback_models]
           request = urllib.request.Request(
-              f"{base}/models",
-              headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
+              os.environ["GEMINI_DECISIONS_URL"],
+              data=json.dumps({
+                  "model": "gemini-decision-1",
+                  "input": "API preflight. Answer whether this request is an API connectivity check.",
+                  "questions": {
+                      "connected": {
+                          "type": "noul",
+                          "instructions": "Is the input an API connectivity check?"
+                      }
+                  }
+              }).encode("utf-8"),
+              headers={
+                  "x-goog-api-key": os.environ["OPENAI_API_KEY"],
+                  "Content-Type": "application/json"
+              },
+              method="POST",
           )
           try:
               with urllib.request.urlopen(request, timeout=30) as response:
-                  data = json.loads(response.read().decode("utf-8")).get("data", [])
+                  result = json.loads(response.read().decode("utf-8"))
           except urllib.error.HTTPError as exc:
-              print(f"::error::Provider API preflight failed with HTTP {exc.code}; check OPENAI_API_KEY and OPENAI_BASE_URL.")
+              detail = exc.read().decode("utf-8", "replace")
+              print(f"::error::Gemini Decision 1 API preflight failed with HTTP {exc.code}: {detail[:1000]}")
               sys.exit(1)
-          except Exception as exc:
-              print(f"::error::Provider API preflight failed ({type(exc).__name__}); check OPENAI_BASE_URL.")
+          answers = result.get("answers", {})
+          if answers.get("connected", {}).get("type") != "noul":
+              print("::error::Gemini Decision 1 API returned an unexpected response.")
               sys.exit(1)
-
-          available = {str(item.get("id", "")).rsplit("/", 1)[-1] for item in data if isinstance(item, dict)}
-          missing = [item for item in configured_models if item not in available]
-          if missing:
-              print(f"::error::Configured model(s) {missing} are not available for this API key. Available models: {sorted(available)[:20]}")
-              sys.exit(1)
-          print(f"Provider API access confirmed; configured models {configured_models} are available.")
+          print("Gemini Decision 1 API access confirmed.")
           PY
       - name: Generate plans
         shell: bash
