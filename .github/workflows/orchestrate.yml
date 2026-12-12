@@ -26,7 +26,8 @@ jobs:
     timeout-minutes: 360
     env:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-4.1-mini' }}
+      OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai' }}
+      OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gemini-3.8-flash' }}
       ORCHESTRATE_CHALLENGE_ROOT: ${{ github.workspace }}/challenge-data
     steps:
       - name: Download agent source
@@ -67,9 +68,41 @@ jobs:
         shell: bash
         run: |
           if [ -z "$OPENAI_API_KEY" ]; then
-            echo "::error::Add OPENAI_API_KEY under Settings > Secrets and variables > Actions."
+            echo "::error::Add your provider API key under Settings > Secrets and variables > Actions using the name OPENAI_API_KEY."
             exit 1
           fi
+      - name: Check API access and model
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          base = os.environ["OPENAI_BASE_URL"].rstrip("/")
+          model = os.environ["OPENAI_MODEL"]
+          request = urllib.request.Request(
+              f"{base}/models",
+              headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  data = json.loads(response.read().decode("utf-8")).get("data", [])
+          except urllib.error.HTTPError as exc:
+              print(f"::error::Provider API preflight failed with HTTP {exc.code}; check OPENAI_API_KEY and OPENAI_BASE_URL.")
+              sys.exit(1)
+          except Exception as exc:
+              print(f"::error::Provider API preflight failed ({type(exc).__name__}); check OPENAI_BASE_URL.")
+              sys.exit(1)
+
+          available = {item.get("id") for item in data if isinstance(item, dict)}
+          if model not in available:
+              print(f"::error::Model '{model}' is not available for this API key. Set OPENAI_MODEL to an ID returned by your provider.")
+              sys.exit(1)
+          print(f"Provider API access confirmed; configured model '{model}' is available.")
+          PY
       - name: Generate plans
         shell: bash
         run: |
