@@ -305,6 +305,11 @@ class OpenAICompatibleClient:
             raise RuntimeError("OPENAI_API_KEY is not set. Configure it in your local environment; do not paste it into chat or save it in the repository.")
         self.base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
         self.model = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
+        self.fallback_models = [
+            model.strip()
+            for model in os.getenv("OPENAI_FALLBACK_MODELS", "").split(",")
+            if model.strip() and model.strip() != self.model
+        ]
         self.calls = 0
         self.prompt_tokens = 0
         self.completion_tokens = 0
@@ -324,32 +329,41 @@ class OpenAICompatibleClient:
         return content, tokens
 
     def _request(self, payload: dict[str, Any]) -> dict[str, Any]:
-        body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
-            data=body,
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-            method="POST",
-        )
-        for attempt in range(4):
-            try:
-                with urllib.request.urlopen(req, timeout=150) as response:
-                    return json.loads(response.read().decode("utf-8"))
-            except urllib.error.HTTPError as exc:
-                body_text = exc.read().decode("utf-8", "replace")
-                if exc.code == 400 and "response_format" in payload:
-                    payload = dict(payload)
-                    payload.pop("response_format", None)
-                    body = json.dumps(payload).encode("utf-8")
-                    req.data = body
-                    continue
-                if exc.code not in (429, 500, 502, 503, 504) or attempt == 3:
-                    raise RuntimeError(f"Model API returned HTTP {exc.code}: {body_text[:1000]}") from exc
-            except (urllib.error.URLError, TimeoutError) as exc:
-                if attempt == 3:
-                    raise RuntimeError(f"Model API request failed after retries: {exc}") from exc
-            time.sleep(min(2 ** attempt, 12))
-        raise RuntimeError("Model API request failed after retries")
+        models = [payload["model"], *self.fallback_models]
+        last_error: Exception | None = None
+        for model_index, model in enumerate(models):
+            request_payload = dict(payload, model=model)
+            for attempt in range(4):
+                body = json.dumps(request_payload).encode("utf-8")
+                req = urllib.request.Request(
+                    f"{self.base_url}/chat/completions",
+                    data=body,
+                    headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=150) as response:
+                        self.model = model
+                        return json.loads(response.read().decode("utf-8"))
+                except urllib.error.HTTPError as exc:
+                    body_text = exc.read().decode("utf-8", "replace")
+                    if exc.code == 400 and "response_format" in request_payload:
+                        request_payload = dict(request_payload)
+                        request_payload.pop("response_format", None)
+                        continue
+                    last_error = RuntimeError(f"Model API returned HTTP {exc.code}: {body_text[:1000]}")
+                    if exc.code not in (429, 500, 502, 503, 504):
+                        raise last_error from exc
+                    if attempt == 3:
+                        if exc.code in (429, 503) and model_index + 1 < len(models):
+                            break
+                        raise last_error from exc
+                except (urllib.error.URLError, TimeoutError) as exc:
+                    last_error = RuntimeError(f"Model API request failed after retries: {exc}")
+                    if attempt == 3:
+                        raise last_error from exc
+                time.sleep(min(2 ** attempt, 12))
+        raise last_error or RuntimeError("Model API request failed after retries")
 
     def plan(self, evidence: RetrievedEvidence) -> tuple[dict[str, Any], str, dict[str, int]]:
         packet_text = json.dumps(evidence.packet, ensure_ascii=False, separators=(",", ":"))
