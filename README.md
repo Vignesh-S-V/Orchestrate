@@ -48,7 +48,7 @@ The December submission has three separate upload slots:
 
 1. **Upload Code:** select `code.zip` from the extracted Actions artifact.
 2. **Upload Output:** select `challenge-data/output.csv` from the extracted Actions artifact.
-3. **Upload Transcript:** upload a separate `chat_transcript.zip` containing `log.txt` and `agent-trace.zip) at the archive root. The Actions artifact does not include this transcript archive. Export the actual coding-agent session history you used, review it for credentials, and redact secrets before packaging. Do not use the scored `code/traces/` as a substitute for the coding-session transcript.
+3. **Upload Transcript:** upload a separate `chat_transcript.zip` containing `log.txt` and `agent-trace.zip` at the archive root. The Actions artifact does not include this transcript archive. Export the actual coding-agent session history you used, review it for credentials, and redact secrets before packaging. Do not use the scored `code/traces/` as a substitute for the coding-session transcript.
 
 Check the live HackerRank challenge page for its upload limits and deadlines before final submission. Manual upload works without connecting Orchestrate MCP. The optional MCP path is described in the [official submission guide](https://github.com/interviewstreet/hackerrank-orchestrate-december26/blob/main/SUBMISSION.md).
 
