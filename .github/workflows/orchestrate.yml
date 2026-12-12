@@ -29,16 +29,34 @@ jobs:
       OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-4.1-mini' }}
       ORCHESTRATE_CHALLENGE_ROOT: ${{ github.workspace }}/challenge-data
     steps:
-      - name: Check out agent repository
-        uses: actions/checkout@v4
-        with:
-          ref: main
-      - name: Check out official challenge data
-        uses: actions/checkout@v4
-        with:
-          repository: interviewstreet/hackerrank-orchestrate-december26
-          ref: main
-          path: challenge-data
+      - name: Download agent source
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/orchestrate-agent.zip"
+          extract="$RUNNER_TEMP/orchestrate-agent"
+          mkdir -p "$extract"
+          curl --fail --location --retry 3 --retry-all-errors \
+            https://github.com/Vignesh-S-V/Orchestrate/archive/refs/heads/main.zip \
+            --output "$archive"
+          unzip -q "$archive" -d "$extract"
+          source_dir="$(find "$extract" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -f "$source_dir/code/main.py"
+          cp -a "$source_dir/." "$GITHUB_WORKSPACE/"
+
+      - name: Download official challenge data
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/orchestrate-challenge.zip"
+          extract="$RUNNER_TEMP/orchestrate-challenge"
+          mkdir -p "$extract" "$ORCHESTRATE_CHALLENGE_ROOT"
+          curl --fail --location --retry 3 --retry-all-errors \
+            https://github.com/interviewstreet/hackerrank-orchestrate-december26/archive/refs/heads/main.zip \
+            --output "$archive"
+          unzip -q "$archive" -d "$extract"
+          data_dir="$(find "$extract" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -f "$data_dir/dataset/marketing_requests.csv"
+          cp -a "$data_dir/." "$ORCHESTRATE_CHALLENGE_ROOT/"
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
