@@ -28,6 +28,7 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai' }}
       OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gemini-3.8-flash' }}
+      OPENAI_FALLBACK_MODELS: ${{ vars.OPENAI_FALLBACK_MODELS || 'gemini-3.5-flash-lite' }}
       ORCHESTRATE_CHALLENGE_ROOT: ${{ github.workspace }}/challenge-data
     steps:
       - name: Download agent source
@@ -83,6 +84,8 @@ jobs:
 
           base = os.environ["OPENAI_BASE_URL"].rstrip("/")
           model = os.environ["OPENAI_MODEL"]
+          fallback_models = [item.strip() for item in os.environ.get("OPENAI_FALLBACK_MODELS", "").split(",") if item.strip()]
+          configured_models = [model, *fallback_models]
           request = urllib.request.Request(
               f"{base}/models",
               headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
@@ -98,10 +101,11 @@ jobs:
               sys.exit(1)
 
           available = {str(item.get("id", "")).rsplit("/", 1)[-1] for item in data if isinstance(item, dict)}
-          if model not in available:
-              print(f"::error::Model '{model}' is not available for this API key. Available models: {sorted(available)[:20]}")
+          missing = [item for item in configured_models if item not in available]
+          if missing:
+              print(f"::error::Configured model(s) {missing} are not available for this API key. Available models: {sorted(available)[:20]}")
               sys.exit(1)
-          print(f"Provider API access confirmed; configured model '{model}' is available.")
+          print(f"Provider API access confirmed; configured models {configured_models} are available.")
           PY
       - name: Generate plans
         shell: bash
