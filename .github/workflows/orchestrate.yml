@@ -1,0 +1,85 @@
+name: Generate Orchestrate challenge files
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Requests to process (5 for a small run, 500 for the full scored set)"
+        required: true
+        default: "5"
+        type: choice
+        options:
+          - "5"
+          - "500"
+      semantic_review:
+        description: "Also run the LLM semantic evaluator (additional API usage)"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-4.1-mini' }}
+      ORCHESTRATE_CHALLENGE_ROOT: ${{ github.workspace }}/challenge-data
+    steps:
+      - name: Check out agent repository
+        uses: actions/checkout@v4
+      - name: Check out official challenge data
+        uses: actions/checkout@v4
+        with:
+          repository: interviewstreet/hackerrank-orchestrate-december26
+          path: challenge-data
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -r code/requirements.txt
+      - name: Confirm API secret exists
+        shell: bash
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::Add OPENAI_API_KEY under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+      - name: Generate plans
+        shell: bash
+        run: |
+          if [ "${{ inputs.limit }}" = "500" ]; then
+            python code/main.py
+          else
+            python code/main.py --limit "${{ inputs.limit }}"
+          fi
+      - name: Run evaluator
+        shell: bash
+        run: |
+          if [ "${{ inputs.limit }}" != "500" ]; then
+            echo "Skipping full evaluator for a partial run."
+          elif [ "${{ inputs.semantic_review }}" = "true" ]; then
+            python code/evaluate.py --llm-judge
+          else
+            python code/evaluate.py
+          fi
+      - name: Package agent source
+        if: ${{ inputs.limit == '500' }}
+        run: cd code && zip -r ../code.zip . -x '__pycache__/*' '*/__pycache__/*' '.venv/*' '*/.venv/*' 'node_modules/*' '*/node_modules/*'
+      - name: Upload generated files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: orchestrate-${{ inputs.limit }}-run
+          if-no-files-found: warn
+          path: |
+            challenge-data/output.csv
+            challenge-data/output.partial.csv
+            code.zip
+            code/evaluation/evaluation.md
+            code/evaluation/usage_report.md
+            code/traces/
