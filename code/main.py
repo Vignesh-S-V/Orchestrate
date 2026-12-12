@@ -10,7 +10,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent import OUTPUT_FIELDS, ROOT, EvidenceStore, OpenAICompatibleClient, plan_to_row
+from agent import OUTPUT_FIELDS, ROOT, EvidenceStore, plan_to_row
+from decision_agent import DecisionClient as OpenAICompatibleClient
 
 
 TRACE_DIR = Path(__file__).resolve().parent / "traces"
