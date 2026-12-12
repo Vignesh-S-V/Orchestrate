@@ -1,6 +1,6 @@
 """Gemini Decision 1 adapter for evidence-ranked marketing allocations."""
 from __future__ import annotations
-import json, os, time, urllib.error, urllib.request
+import json, os, re, time, urllib.error, urllib.request
 from typing import Any
 
 MODEL = "gemini-decision-1"
@@ -13,28 +13,43 @@ class DecisionClient:
             raise RuntimeError("Set OPENAI_API_KEY in GitHub Actions secrets.")
         self.url = os.getenv("GEMINI_DECISIONS_URL", API_URL)
         self.model, self.calls, self.input_tokens = MODEL, 0, 0
+        self.last_request_at, self.avg_input_tokens = 0.0, 0.0
 
     def _request(self, payload):
         req = urllib.request.Request(self.url, data=json.dumps(payload, ensure_ascii=False).encode(),
             headers={"x-goog-api-key": self.api_key, "Content-Type": "application/json"}, method="POST")
         last = None
-        for attempt in range(4):
+        # Keep below the documented 50k input-token/minute free-tier ceiling.
+        for attempt in range(12):
+            if self.last_request_at and self.avg_input_tokens:
+                interval = max(1.0, self.avg_input_tokens * 60 / 45000)
+                wait = interval - (time.monotonic() - self.last_request_at)
+                if wait > 0:
+                    time.sleep(wait)
+            self.last_request_at = time.monotonic()
             try:
                 with urllib.request.urlopen(req, timeout=150) as response:
                     obj = json.loads(response.read().decode())
+                    used = int((obj.get("usage") or {}).get("total_input_tokens", 0))
                     self.calls += 1
-                    self.input_tokens += int((obj.get("usage") or {}).get("total_input_tokens", 0))
+                    self.input_tokens += used
+                    if used:
+                        self.avg_input_tokens = used if not self.avg_input_tokens else self.avg_input_tokens * .8 + used * .2
                     return obj
             except urllib.error.HTTPError as exc:
                 detail = exc.read().decode("utf-8", "replace")
                 last = RuntimeError(f"Gemini Decisions API HTTP {exc.code}: {detail[:1000]}")
-                if exc.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                if exc.code not in (429, 500, 502, 503, 504) or attempt == 11:
                     raise last from exc
+                retry_after = exc.headers.get("Retry-After")
+                match = re.search(r"retry in ([0-9]+(?:\\.[0-9]+)?)s", detail, re.IGNORECASE)
+                delay = float(retry_after) if retry_after else (float(match.group(1)) if match else min(2 ** attempt, 30))
+                time.sleep(max(1.0, delay) + 1.0)
             except (urllib.error.URLError, TimeoutError) as exc:
                 last = RuntimeError(f"Gemini Decisions API request failed: {exc}")
-                if attempt == 3:
+                if attempt == 11:
                     raise last from exc
-            time.sleep(min(2 ** attempt, 8))
+                time.sleep(min(2 ** attempt, 30))
         raise last or RuntimeError("Gemini Decisions API request failed")
 
     @staticmethod
