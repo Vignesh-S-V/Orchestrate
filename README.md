@@ -4,13 +4,14 @@ This repository stores the campaign planning agent and evaluator for HackerRank'
 
 ## Run it in GitHub Actions
 
-1. In this repository, open **Settings → Secrets and variables → Actions → New repository secret**. Add the provider API key with the exact name `OPENAI_API_KEY`. The workflow reads it as a secret; it never prints or saves the key.
-2. Open **Actions → Generate Orchestrate challenge files → Run workflow**.
-3. Choose **5** for a small trial or **500** for all scored requests. The 500-request run makes many API calls and may incur provider charges.
-4. Leave **semantic_review** off for the initial run. Turning it on adds an LLM evaluation pass and more API usage.
-5. After the run finishes, download the `orchestrate-*-run` artifact. The full run includes `output.csv`, evaluation/usage reports, traces, and `code.zip`.
+1. In this repository, open **Settings → Secrets and variables → Actions → New repository secret**. Add your Google AI Studio Gemini API key with the exact name `OPENAI_API_KEY`. The workflow reads it as a secret; it never prints or saves the key.
+2. No provider variables are needed for the default Gemini setup. The workflow uses Google's OpenAI-compatible endpoint and `gemini-3.8-flash`, then checks that the key can access the selected model before generating any plans.
+3. Open **Actions → Generate Orchestrate challenge files → Run workflow**.
+4. Choose **5** for a small trial or **500** for all scored requests. The 500-request run makes many API calls and may incur provider charges.
+5. Leave **semantic_review** off for the initial run. Turning it on adds an LLM evaluation pass and more API usage.
+6. After the run finishes, download the `orchestrate-*-run` artifact. The full run includes `output.csv`, evaluation/usage reports, traces, and `code.zip`.
 
-The workflow uses `gpt-4.1-mini` unless an `OPENAI_MODEL` Actions variable is configured under **Settings → Secrets and variables → Actions → Variables**. Confirm that your provider supports the selected model and uses the OpenAI-compatible API expected by the code.
+To use a different OpenAI-compatible provider, add `OPENAI_BASE_URL` and `OPENAI_MODEL` under **Settings → Secrets and variables → Actions → Variables**. The preflight step checks the key and confirms that the selected model is available before the 500-request generation begins.
 
 ## Run locally
 
@@ -26,7 +27,8 @@ Python 3.10+:
 ```powershell
 py -3 -m pip install -r code/requirements.txt
 $env:OPENAI_API_KEY = "<set locally; never commit this value>"
-$env:OPENAI_MODEL = "gpt-4.1-mini"
+$env:OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+$env:OPENAI_MODEL = "gemini-3.8-flash"
 py -3 code/main.py
 ```
 
