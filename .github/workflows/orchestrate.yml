@@ -16,8 +16,14 @@ on:
         required: true
         default: false
         type: boolean
+      resume_from_run_id:
+        description: "Optional failed 500-run ID whose partial artifact should be resumed"
+        required: false
+        default: ""
+        type: string
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -29,6 +35,7 @@ jobs:
       OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai' }}
       OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gemini-3.8-flash' }}
       OPENAI_FALLBACK_MODELS: ${{ vars.OPENAI_FALLBACK_MODELS || 'gemini-3.5-flash-lite' }}
+      RESUME_FROM_RUN_ID: ${{ inputs.resume_from_run_id }}
       ORCHESTRATE_CHALLENGE_ROOT: ${{ github.workspace }}/challenge-data
     steps:
       - name: Download agent source
@@ -59,6 +66,30 @@ jobs:
           test -f "$data_dir/dataset/marketing_requests.csv"
           cp -a "$data_dir/." "$ORCHESTRATE_CHALLENGE_ROOT/"
 
+      - name: Restore partial results from a previous run
+        if: ${{ inputs.resume_from_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          resume_dir="$RUNNER_TEMP/orchestrate-resume"
+          mkdir -p "$resume_dir"
+          gh run download "$RESUME_FROM_RUN_ID" --repo "$GITHUB_REPOSITORY" --name orchestrate-500-run --dir "$resume_dir"
+          result_file="$(find "$resume_dir" -type f \\( -name output.csv -o -name output.partial.csv \\) -print -quit)"
+          if [ -z "$result_file" ]; then
+            echo "::error::The selected run artifact did not contain an output CSV."
+            exit 1
+          fi
+          mkdir -p "$ORCHESTRATE_CHALLENGE_ROOT"
+          cp "$result_file" "$ORCHESTRATE_CHALLENGE_ROOT/output.csv"
+          trace_dir="$(find "$resume_dir" -type d -name traces -print -quit)"
+          if [ -n "$trace_dir" ]; then
+            mkdir -p code/traces
+            cp -a "$trace_dir/." code/traces/
+          fi
+          rows="$(( $(wc -l < "$ORCHESTRATE_CHALLENGE_ROOT/output.csv") - 1 ))"
+          echo "Restored $rows prior plans from run $RESUME_FROM_RUN_ID."
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -111,7 +142,7 @@ jobs:
         shell: bash
         run: |
           if [ "${{ inputs.limit }}" = "500" ]; then
-            python code/main.py
+            python code/main.py --resume
           else
             python code/main.py --limit "${{ inputs.limit }}"
           fi
