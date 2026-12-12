@@ -1,0 +1,23 @@
+# Secrets and local credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Challenge data and generated results
+dataset/
+output.csv
+output.partial.csv
+code/traces/
+code/evaluation/*.md
+code.zip
+chat_transcript.zip
+agent-trace.zip
+log.txt
+
+# Python and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
