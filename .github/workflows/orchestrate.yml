@@ -76,7 +76,7 @@ jobs:
           resume_dir="$RUNNER_TEMP/orchestrate-resume"
           mkdir -p "$resume_dir"
           gh run download "$RESUME_FROM_RUN_ID" --repo "$GITHUB_REPOSITORY" --name orchestrate-500-run --dir "$resume_dir"
-          result_file="$(find "$resume_dir" -type f \\( -name output.csv -o -name output.partial.csv \\) -print -quit)"
+          result_file="$(find "$resume_dir" -type f \( -name output.csv -o -name output.partial.csv \) -print -quit)"
           if [ -z "$result_file" ]; then
             echo "::error::The selected run artifact did not contain an output CSV."
             exit 1
